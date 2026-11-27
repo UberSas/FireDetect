@@ -40,16 +40,18 @@ class ImagePreprocessor:
         hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV).astype(np.float32)
         h, s, v = hsv[:, :, 0], hsv[:, :, 1] / 255.0, hsv[:, :, 2] / 255.0
 
-        if predicted_class == 0:  
+        if predicted_class == 0:  # Fire (Пожежа)
+            # Спектральна чутливість до полум'я (червоно-жовто-помаранчевий спектр + висока яскравість)
             hue_score = np.exp(-((h - 18.0) ** 2) / (2 * 22.0 ** 2)) + 0.8 * np.exp(-((180.0 - h) ** 2) / (2 * 15.0 ** 2))
             hue_score = np.clip(hue_score, 0, 1)
             act = hue_score * (s ** 0.6) * (v ** 1.2)
-        elif predicted_class == 2:  
+        elif predicted_class == 2:  # Smoke (Дим)
+            # Ознаки димового шлейфу: низька насиченість, середня/висока яскравість, текстурні градієнти
             gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
             lap = np.abs(cv2.Laplacian(gray, cv2.CV_32F))
             lap = cv2.GaussianBlur(lap, (15, 15), 0)
             act = (1.0 - s * 0.85) * np.exp(-((v - 0.65) ** 2) / 0.12) * (0.5 + 0.5 * (lap / (lap.max() + 1e-6)))
-        else: 
+        else:  # Neutral (Норма)
             act = np.zeros_like(v) * 0.1
 
         act = cv2.GaussianBlur(act, (25, 25), 0)
@@ -63,6 +65,7 @@ class ImagePreprocessor:
         alpha = 0.45 if predicted_class in (0, 2) else 0.15
         overlay = cv2.addWeighted(rgb, 1.0 - alpha, colormap_rgb, alpha, 0)
 
+        # Обчислення координат обмежувальної рамки (Bounding Box) для активної зони
         if predicted_class in (0, 2) and act.max() > 0.35:
             mask = np.uint8(act > 0.48) * 255
             contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -417,10 +420,12 @@ class FireDetectionApp(tk.Tk):
         cls_title = self.engine.CLASS_NAMES_UA[pred_idx]
         features_desc = self.engine.CLASS_FEATURES_UA[pred_idx]
 
+        # Оновлення теплової карти
         heat_pil = self.preprocessor.compute_visual_heatmap(self.current_pil, pred_idx)
         self.tk_heat = ImageTk.PhotoImage(heat_pil)
         self.lbl_heat_img.configure(image=self.tk_heat, text="")
 
+        # Оновлення статусного банера
         if pred_idx == 0:
             self.result_banner.configure(text=f"🚨 ВИЯВЛЕНО ПОЖЕЖУ! ({cls_title})", bg="#fee2e2", fg="#991b1b")
         elif pred_idx == 2:
